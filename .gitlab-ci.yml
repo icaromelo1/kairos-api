@@ -1,0 +1,53 @@
+include:
+  - project: infra/ci
+    file: deploy.yml
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+build:
+  image: node:22
+  interruptible: true
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.npm
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  script:
+    - npm ci --legacy-peer-deps
+    - npm run build
+
+.publicar-api:
+  variables:
+    GIT_STRATEGY: fetch
+  script:
+    - app="/home/ubuntu/projects/$API/app"
+    - test -d "$app"
+    - rm -rf "$app/src"
+    - tar --exclude=./.git --exclude=./node_modules --exclude=./dist --exclude=./music-cache --exclude=./avatar-cache -cf - . | tar -xf - -C "$app"
+    - chown -R 1001:1001 "$app"
+    - cd "/home/ubuntu/projects/$API" && docker compose up -d --build
+
+staging:
+  extends: [.staging, .publicar-api]
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main-refactor"
+  needs: [build]
+  environment:
+    name: staging
+  variables:
+    API: kairos-stg
+
+producao:
+  extends: [.producao, .publicar-api]
+  needs: [build]
+  environment:
+    name: producao
+  variables:
+    API: kairos-api
